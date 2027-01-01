@@ -81,6 +81,21 @@ function canEnhanceTrack(track: PlayerTrack | undefined) {
   }
 }
 
+function getSafeAudioSource(track: PlayerTrack): string | null {
+  try {
+    const url = new URL(track.src, window.location.href);
+    if (track.kind === 'device') {
+      return url.protocol === 'blob:' && url.origin === window.location.origin ? url.href : null;
+    }
+    if (track.kind === 'shared') {
+      return isMusicSyncAudioUrl(url.href) ? url.href : null;
+    }
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function createAudioPowerGraph(element: HTMLAudioElement, gainLevel: number, bassLevel: number): AudioPowerGraph {
   const context = new AudioContext();
   let source: MediaElementAudioSourceNode | null = null;
@@ -548,6 +563,11 @@ function ConfiguredMusicPlayer() {
   const play = useCallback(async (enhance = false, fromSync = false) => {
     const element = audio.current;
     if (!element || !activeTrack) return;
+    const safeAudioSource = getSafeAudioSource(activeTrack);
+    if (!safeAudioSource) {
+      setMessage('This audio source is not allowed. Check the URL and try again.');
+      return;
+    }
     if (hasAudibleVideo()) {
       pausedByVideoRef.current = true;
       setMessage('Music paused while a video has sound. Mute or pause the video to resume music.');
@@ -584,7 +604,7 @@ function ConfiguredMusicPlayer() {
       return;
     }
     try {
-      if (element.getAttribute('src') !== activeTrack.src || element.readyState < 1) {
+      if (element.src !== safeAudioSource || element.readyState < 1) {
         const metadataLoaded = new Promise<void>((resolve, reject) => {
           let settled = false;
           const cleanUp = () => {
@@ -610,7 +630,7 @@ function ConfiguredMusicPlayer() {
           };
           element.addEventListener('loadedmetadata', onLoaded);
           element.addEventListener('error', onError);
-          element.src = activeTrack.src;
+          element.src = safeAudioSource;
           element.load();
           if (element.readyState >= 1) onLoaded();
         });
